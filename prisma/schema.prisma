@@ -1,0 +1,649 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  SERVICE_ADVISOR
+  MECHANIC
+  ACCOUNTANT
+  VIEWER
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  password     String
+  name         String
+  role         UserRole  @default(SERVICE_ADVISOR)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  employee                  Employee?
+  workOrdersCreated         WorkOrder[]             @relation("WorkOrderCreatedBy")
+  financialTransactions     FinancialTransaction[]  @relation("FinanceCreatedBy")
+  paymentsReceived          Payment[]               @relation("PaymentReceivedBy")
+  stockMovements            StockMovement[]         @relation("StockMovementCreatedBy")
+  auditLogs                 AuditLog[]
+  notifications             Notification[]
+
+  @@map("users")
+}
+
+model Customer {
+  id          String    @id @default(cuid())
+  firstName   String
+  lastName    String
+  phone       String
+  email       String?
+  address     String?
+  taxNumber   String?
+  nationalId  String?
+  notes       String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  vehicles     Vehicle[]
+  workOrders   WorkOrder[]
+  payments     Payment[]
+  transactions CustomerTransaction[]
+  invoices     Invoice[]
+
+  @@index([phone])
+  @@index([email])
+  @@index([deletedAt])
+  @@map("customers")
+}
+
+enum FuelType {
+  GASOLINE
+  DIESEL
+  LPG
+  HYBRID
+  ELECTRIC
+}
+
+enum TransmissionType {
+  MANUAL
+  AUTOMATIC
+  SEMI_AUTOMATIC
+}
+
+model Vehicle {
+  id           String            @id @default(cuid())
+  customerId   String
+  plate        String            @unique
+  vin          String?           @unique
+  brand        String
+  model        String
+  modelYear    Int?
+  engine       String?
+  fuelType     FuelType?         @default(DIESEL)
+  transmission TransmissionType? @default(MANUAL)
+  color        String?
+  mileage      Int               @default(0)
+  notes        String?
+  isActive     Boolean           @default(true)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  deletedAt    DateTime?
+
+  customer    Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  workOrders  WorkOrder[]
+  photos      VehiclePhoto[]
+  invoices    Invoice[]
+
+  @@index([plate])
+  @@index([vin])
+  @@index([customerId])
+  @@index([deletedAt])
+  @@map("vehicles")
+}
+
+enum WorkOrderStatus {
+  WAITING
+  DIAGNOSING
+  IN_PROGRESS
+  WAITING_PART
+  COMPLETED
+  DELIVERED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model WorkOrder {
+  id                    String          @id @default(cuid())
+  orderNumber           String          @unique
+  customerId            String
+  vehicleId             String
+  assignedEmployeeId    String?
+  status                WorkOrderStatus @default(WAITING)
+  priority              Priority        @default(NORMAL)
+  entryDate             DateTime        @default(now())
+  estimatedDeliveryDate DateTime?
+  deliveredAt           DateTime?
+  deliveredBy           String?
+  deliveryNotes         String?
+  mileage               Int             @default(0)
+  fuelLevel             String          @default("HALF")
+  customerComplaint     String
+  diagnosis             String?
+  notes                 String?
+
+  subtotal              Decimal         @default(0) @db.Decimal(12, 2)
+  discount              Decimal         @default(0) @db.Decimal(12, 2)
+  tax                   Decimal         @default(0) @db.Decimal(12, 2)
+  total                 Decimal         @default(0) @db.Decimal(12, 2)
+  paidAmount            Decimal         @default(0) @db.Decimal(12, 2)
+  balance               Decimal         @default(0) @db.Decimal(12, 2)
+
+  createdById           String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  customer         Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  vehicle          Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  assignedEmployee Employee?        @relation(fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+  createdBy        User?            @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items            WorkOrderItem[]
+  payments         Payment[]
+  photos           WorkOrderPhoto[]
+  invoices         Invoice[]
+
+  @@index([orderNumber])
+  @@index([status])
+  @@index([createdAt])
+  @@index([vehicleId])
+  @@index([customerId])
+  @@index([assignedEmployeeId])
+  @@map("work_orders")
+}
+
+enum ItemType {
+  PRODUCT
+  SERVICE
+  LABOR
+}
+
+model WorkOrderItem {
+  id          String   @id @default(cuid())
+  workOrderId String
+  type        ItemType @default(SERVICE)
+  productId   String?
+  serviceId   String?
+  description String
+  quantity    Decimal  @default(1) @db.Decimal(10, 2)
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  discount    Decimal  @default(0) @db.Decimal(12, 2)
+  taxRate     Decimal  @default(20) @db.Decimal(5, 2)
+  total       Decimal  @db.Decimal(12, 2)
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  product   Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  service   Service?  @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([workOrderId])
+  @@index([productId])
+  @@index([serviceId])
+  @@map("work_order_items")
+}
+
+model Service {
+  id                      String    @id @default(cuid())
+  name                    String
+  code                    String?   @unique
+  category                String?
+  description             String?
+  defaultPrice            Decimal   @db.Decimal(12, 2)
+  taxRate                 Decimal   @default(20) @db.Decimal(5, 2)
+  standardDurationMinutes Int?      @default(60)
+  isActive                Boolean   @default(true)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  deletedAt               DateTime?
+
+  workOrderItems WorkOrderItem[]
+  invoiceItems   InvoiceItem[]
+
+  @@index([deletedAt])
+  @@map("services")
+}
+
+model ProductCategory {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  products Product[]
+
+  @@map("product_categories")
+}
+
+model Product {
+  id            String    @id @default(cuid())
+  name          String
+  sku           String    @unique
+  barcode       String?   @unique
+  brand         String?
+  categoryId    String?
+  supplierId    String?
+  unit          String    @default("ADET")
+  purchasePrice Decimal   @db.Decimal(12, 2)
+  salePrice     Decimal   @db.Decimal(12, 2)
+  taxRate       Decimal   @default(20) @db.Decimal(5, 2)
+  currentStock  Decimal   @default(0) @db.Decimal(10, 2)
+  minStock      Decimal   @default(5) @db.Decimal(10, 2)
+  maxStock      Decimal?  @db.Decimal(10, 2)
+  shelf         String?
+  description   String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  category       ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplier       Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  stockMovements StockMovement[]
+  workOrderItems WorkOrderItem[]
+  invoiceItems   InvoiceItem[]
+
+  @@index([sku])
+  @@index([barcode])
+  @@index([categoryId])
+  @@index([supplierId])
+  @@index([deletedAt])
+  @@map("products")
+}
+
+enum StockMovementType {
+  PURCHASE
+  SALE
+  SERVICE_USAGE
+  RETURN
+  ADJUSTMENT
+  DAMAGE
+  TRANSFER
+}
+
+model StockMovement {
+  id            String            @id @default(cuid())
+  productId     String
+  type          StockMovementType
+  quantity      Decimal           @db.Decimal(10, 2)
+  unitCost      Decimal?          @db.Decimal(12, 2)
+  referenceType String?
+  referenceId   String?
+  note          String?
+  createdById   String?
+  createdAt     DateTime          @default(now())
+
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdBy User?   @relation("StockMovementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([productId])
+  @@index([createdAt])
+  @@index([referenceType, referenceId])
+  @@map("stock_movements")
+}
+
+model Supplier {
+  id          String    @id @default(cuid())
+  companyName String
+  contactName String?
+  phone       String
+  email       String?
+  address     String?
+  taxNumber   String?
+  taxOffice   String?
+  iban        String?
+  notes       String?
+  balance     Decimal   @default(0) @db.Decimal(12, 2)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  products     Product[]
+  transactions SupplierTransaction[]
+
+  @@index([phone])
+  @@index([deletedAt])
+  @@map("suppliers")
+}
+
+enum TransactionType {
+  DEBIT
+  CREDIT
+}
+
+model SupplierTransaction {
+  id            String          @id @default(cuid())
+  supplierId    String
+  type          TransactionType
+  amount        Decimal         @db.Decimal(12, 2)
+  description   String
+  referenceType String?
+  referenceId   String?
+  createdAt     DateTime        @default(now())
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@index([supplierId])
+  @@index([createdAt])
+  @@map("supplier_transactions")
+}
+
+model CustomerTransaction {
+  id            String          @id @default(cuid())
+  customerId    String
+  type          TransactionType
+  amount        Decimal         @db.Decimal(12, 2)
+  description   String
+  referenceType String?
+  referenceId   String?
+  createdAt     DateTime        @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId])
+  @@index([createdAt])
+  @@map("customer_transactions")
+}
+
+model Employee {
+  id             String    @id @default(cuid())
+  userId         String?   @unique
+  firstName      String
+  lastName       String
+  phone          String
+  position       String
+  baseSalary     Decimal   @default(0) @db.Decimal(12, 2)
+  commissionRate Decimal?  @default(0) @db.Decimal(5, 2)
+  hireDate       DateTime  @default(now())
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  user               User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  salaries           EmployeeSalary[]
+  bonuses            EmployeeBonus[]
+  advances           EmployeeAdvance[]
+  assignedWorkOrders WorkOrder[]
+
+  @@index([phone])
+  @@index([deletedAt])
+  @@map("employees")
+}
+
+enum SalaryStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+model EmployeeSalary {
+  id          String       @id @default(cuid())
+  employeeId  String
+  periodMonth Int
+  periodYear  Int
+  baseSalary  Decimal      @db.Decimal(12, 2)
+  overtime    Decimal      @default(0) @db.Decimal(12, 2)
+  bonus       Decimal      @default(0) @db.Decimal(12, 2)
+  commission  Decimal      @default(0) @db.Decimal(12, 2)
+  advance     Decimal      @default(0) @db.Decimal(12, 2)
+  deduction   Decimal      @default(0) @db.Decimal(12, 2)
+  netAmount   Decimal      @db.Decimal(12, 2)
+  paidAt      DateTime?
+  status      SalaryStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@index([periodYear, periodMonth])
+  @@map("employee_salaries")
+}
+
+model EmployeeBonus {
+  id         String   @id @default(cuid())
+  employeeId String
+  amount     Decimal  @db.Decimal(12, 2)
+  reason     String
+  createdAt  DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("employee_bonuses")
+}
+
+model EmployeeAdvance {
+  id         String   @id @default(cuid())
+  employeeId String
+  amount     Decimal  @db.Decimal(12, 2)
+  reason     String?
+  date       DateTime @default(now())
+  isRepaid   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("employee_advances")
+}
+
+enum FinanceType {
+  INCOME
+  EXPENSE
+}
+
+enum PaymentMethod {
+  CASH
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+model FinancialTransaction {
+  id            String        @id @default(cuid())
+  type          FinanceType
+  category      String
+  amount        Decimal       @db.Decimal(12, 2)
+  paymentMethod PaymentMethod @default(CASH)
+  description   String
+  referenceType String?
+  referenceId   String?
+  createdById   String?
+  createdAt     DateTime      @default(now())
+
+  createdBy User? @relation("FinanceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([type])
+  @@index([category])
+  @@index([paymentMethod])
+  @@map("financial_transactions")
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  customerId    String
+  workOrderId   String?
+  invoiceId     String?
+  amount        Decimal       @db.Decimal(12, 2)
+  paymentMethod PaymentMethod
+  note          String?
+  receivedById  String?
+  createdAt     DateTime      @default(now())
+
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  workOrder  WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  invoice    Invoice?   @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  receivedBy User?      @relation("PaymentReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([workOrderId])
+  @@index([createdAt])
+  @@map("payments")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  PARTIALLY_PAID
+  CANCELLED
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  invoiceNumber String        @unique
+  customerId    String
+  vehicleId     String?
+  workOrderId   String?
+  status        InvoiceStatus @default(ISSUED)
+  subtotal      Decimal       @db.Decimal(12, 2)
+  discount      Decimal       @default(0) @db.Decimal(12, 2)
+  tax           Decimal       @db.Decimal(12, 2)
+  total         Decimal       @db.Decimal(12, 2)
+  paidAmount    Decimal       @default(0) @db.Decimal(12, 2)
+  issuedAt      DateTime      @default(now())
+  dueAt         DateTime?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  customer  Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  vehicle   Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  workOrder WorkOrder?    @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  items     InvoiceItem[]
+  payments  Payment[]
+
+  @@index([invoiceNumber])
+  @@index([customerId])
+  @@index([workOrderId])
+  @@index([status])
+  @@index([issuedAt])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  productId   String?
+  serviceId   String?
+  description String
+  quantity    Decimal  @default(1) @db.Decimal(10, 2)
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  discount    Decimal  @default(0) @db.Decimal(12, 2)
+  taxRate     Decimal  @default(20) @db.Decimal(5, 2)
+  total       Decimal  @db.Decimal(12, 2)
+
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  service Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model VehiclePhoto {
+  id         String   @id @default(cuid())
+  vehicleId  String
+  url        String
+  storageKey String?
+  caption    String?
+  createdAt  DateTime @default(now())
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@map("vehicle_photos")
+}
+
+model WorkOrderPhoto {
+  id          String   @id @default(cuid())
+  workOrderId String
+  url         String
+  storageKey  String?
+  caption     String?
+  createdAt   DateTime @default(now())
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  @@index([workOrderId])
+  @@map("work_order_photos")
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  SUCCESS
+  CRITICAL
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String?
+  type      NotificationType @default(INFO)
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([readAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String
+  oldValue  Json?
+  newValue  Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  type      String   @default("string")
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}

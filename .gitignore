@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+
+# env
+.env
+.env.local
+.env.*.local
+
+# database & local files
+pgdata/
+scratch/
+*.tsbuildinfo
+.DS_Store
+*.log
+*.zip
+
+# large media/presentation exports
+*.mp4
+*.mp3
+*.pdf
+OTO_SERVIS_YONETIM_SISTEMI_SUNUM.html
+otoservispro_promo_video.html
